@@ -1,7 +1,8 @@
 """Where links live: DynamoDB in AWS, a dict for local runs.
 
 boto3 is imported when a DynamoStore is built, not with this module: a run with the in-memory
-store (laptop, most tests) never loads it.
+store (laptop, most tests) never loads it. DynamoStore uses the low-level client, which starts
+faster than boto3.resource; items therefore carry DynamoDB's type tags ("S" string, "N" number).
 """
 
 from __future__ import annotations
@@ -14,7 +15,8 @@ from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from botocore.exceptions import ClientError
-    from mypy_boto3_dynamodb.service_resource import Table
+    from mypy_boto3_dynamodb.client import DynamoDBClient
+    from mypy_boto3_dynamodb.type_defs import AttributeValueTypeDef
 
 
 @dataclass(frozen=True)
@@ -71,14 +73,21 @@ class DynamoStore:
         import boto3
         from botocore.exceptions import ClientError
 
-        self._table: Table = boto3.resource("dynamodb").Table(table_name)
+        self._table_name = table_name
+        self._client: DynamoDBClient = boto3.client("dynamodb")
         self._client_error: type[ClientError] = ClientError
 
     def add(self, code: str, url: str) -> Link | None:
         link = Link(code=code, url=url, created_at=_now())
         try:
-            self._table.put_item(
-                Item={"code": code, "url": url, "created_at": link.created_at, "hits": 0},
+            self._client.put_item(
+                TableName=self._table_name,
+                Item={
+                    "code": {"S": code},
+                    "url": {"S": url},
+                    "created_at": {"S": link.created_at},
+                    "hits": {"N": "0"},
+                },
                 ConditionExpression="attribute_not_exists(code)",
             )
         except self._client_error as err:
@@ -88,16 +97,19 @@ class DynamoStore:
         return link
 
     def get(self, code: str) -> Link | None:
-        item = self._table.get_item(Key={"code": code}).get("Item")
+        item = self._client.get_item(TableName=self._table_name, Key={"code": {"S": code}}).get(
+            "Item"
+        )
         return None if item is None else _from_item(item)
 
     def hit(self, code: str) -> Link | None:
         try:
-            result = self._table.update_item(
-                Key={"code": code},
+            result = self._client.update_item(
+                TableName=self._table_name,
+                Key={"code": {"S": code}},
                 UpdateExpression="ADD hits :one",
                 ConditionExpression="attribute_exists(code)",
-                ExpressionAttributeValues={":one": 1},
+                ExpressionAttributeValues={":one": {"N": "1"}},
                 ReturnValues="ALL_NEW",
             )
         except self._client_error as err:
@@ -107,10 +119,10 @@ class DynamoStore:
         return _from_item(result["Attributes"])
 
 
-def _from_item(item: Mapping[str, object]) -> Link:
+def _from_item(item: Mapping[str, AttributeValueTypeDef]) -> Link:
     return Link(
-        code=str(item["code"]),
-        url=str(item["url"]),
-        created_at=str(item["created_at"]),
-        hits=int(str(item.get("hits", 0))),
+        code=item["code"]["S"],
+        url=item["url"]["S"],
+        created_at=item["created_at"]["S"],
+        hits=int(item["hits"]["N"]) if "hits" in item else 0,
     )
