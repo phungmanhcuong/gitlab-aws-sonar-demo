@@ -5,6 +5,7 @@ __pycache__/
 .ruff_cache/
 .pytest_cache/
 app/coverage.xml
+/coverage.xml
 app/report.xml
 app/gl-code-quality.json
 .coverage
