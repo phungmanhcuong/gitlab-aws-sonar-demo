@@ -1,4 +1,8 @@
-"""Where links live: DynamoDB in AWS, a dict for local runs."""
+"""Where links live: DynamoDB in AWS, a dict for local runs.
+
+boto3 is imported when a DynamoStore is built, not with this module: a run with the in-memory
+store (laptop, most tests) never loads it.
+"""
 
 from __future__ import annotations
 
@@ -8,10 +12,8 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Protocol
 
-import boto3
-from botocore.exceptions import ClientError
-
 if TYPE_CHECKING:
+    from botocore.exceptions import ClientError
     from mypy_boto3_dynamodb.service_resource import Table
 
 
@@ -66,7 +68,11 @@ class MemoryStore:
 
 class DynamoStore:
     def __init__(self, table_name: str) -> None:
+        import boto3
+        from botocore.exceptions import ClientError
+
         self._table: Table = boto3.resource("dynamodb").Table(table_name)
+        self._client_error: type[ClientError] = ClientError
 
     def add(self, code: str, url: str) -> Link | None:
         link = Link(code=code, url=url, created_at=_now())
@@ -75,7 +81,7 @@ class DynamoStore:
                 Item={"code": code, "url": url, "created_at": link.created_at, "hits": 0},
                 ConditionExpression="attribute_not_exists(code)",
             )
-        except ClientError as err:
+        except self._client_error as err:
             if err.response["Error"]["Code"] == "ConditionalCheckFailedException":
                 return None
             raise
@@ -94,7 +100,7 @@ class DynamoStore:
                 ExpressionAttributeValues={":one": 1},
                 ReturnValues="ALL_NEW",
             )
-        except ClientError as err:
+        except self._client_error as err:
             if err.response["Error"]["Code"] == "ConditionalCheckFailedException":
                 return None
             raise
