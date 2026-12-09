@@ -51,7 +51,8 @@ class MemoryStore:
             return link
 
     def get(self, code: str) -> Link | None:
-        return self._links.get(code)
+        with self._lock:
+            return self._links.get(code)
 
     def hit(self, code: str) -> Link | None:
         with self._lock:
