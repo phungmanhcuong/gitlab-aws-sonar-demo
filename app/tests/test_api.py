@@ -1,8 +1,10 @@
+import pytest
+from conftest import TABLE
 from fastapi.testclient import TestClient
 
 from shortlinks.config import Settings
 from shortlinks.main import create_app
-from shortlinks.store import MemoryStore
+from shortlinks.store import DynamoStore, MemoryStore
 
 
 def test_health_reports_env_and_version(client: TestClient) -> None:
@@ -58,3 +60,38 @@ def test_docs_only_outside_production() -> None:
     assert staging.get("/openapi.json").status_code == 200
     assert production.get("/openapi.json").status_code == 404
     assert production.get("/docs").status_code == 404
+
+
+def test_create_link_retries_when_the_generated_code_is_taken(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    codes = iter(["Taken01", "Taken01", "Taken01", "Free002"])
+    monkeypatch.setattr("shortlinks.main.new_code", lambda: next(codes))
+
+    first = client.post("/links", json={"url": "https://example.com/first"})
+    second = client.post("/links", json={"url": "https://example.com/second"})
+
+    assert first.json()["code"] == "Taken01"
+    assert second.status_code == 201
+    assert second.json()["code"] == "Free002"
+    # The collision did not overwrite the link that already owned the code.
+    assert client.get("/links/Taken01").json()["url"] == "https://example.com/first"
+    assert client.get("/links/Free002").json()["url"] == "https://example.com/second"
+
+
+def test_create_app_stores_links_in_dynamo_only_when_a_table_is_configured(
+    dynamo_store: DynamoStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TABLE_NAME", TABLE)
+    with_table = TestClient(create_app())
+    created = with_table.post("/links", json={"url": "https://example.com/dynamo"})
+    in_table = created.json()["code"]
+    stored = dynamo_store.get(in_table)
+    assert stored is not None and stored.url == "https://example.com/dynamo"
+
+    monkeypatch.setenv("TABLE_NAME", "")
+    without_table = TestClient(create_app())
+    created = without_table.post("/links", json={"url": "https://example.com/memory"})
+    in_memory = created.json()["code"]
+    assert without_table.get("/links/" + in_memory).status_code == 200
+    assert dynamo_store.get(in_memory) is None

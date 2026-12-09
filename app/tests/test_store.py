@@ -1,4 +1,7 @@
+import threading
+
 import pytest
+from botocore.exceptions import ClientError
 
 from shortlinks.codes import ALPHABET, CODE_LENGTH, is_valid_code, new_code
 from shortlinks.config import load_settings
@@ -49,3 +52,40 @@ def test_settings_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.table_name == "t"
     monkeypatch.setenv("TABLE_NAME", "")
     assert load_settings().table_name is None
+
+
+def test_memory_store_counts_every_concurrent_hit() -> None:
+    store = MemoryStore()
+    threads, hits_each = 8, 500
+    start = threading.Barrier(threads)
+    added: list[object] = []
+
+    def worker() -> None:
+        start.wait()
+        added.append(store.add("Abc1234", "https://example.com"))
+        for _ in range(hits_each):
+            store.hit("Abc1234")
+
+    workers = [threading.Thread(target=worker) for _ in range(threads)]
+    for thread in workers:
+        thread.start()
+    for thread in workers:
+        thread.join()
+
+    # One thread created the link, the others saw the code as taken; no hit was lost.
+    assert sum(link is not None for link in added) == 1
+    assert store.get("Abc1234").hits == threads * hits_each  # type: ignore[union-attr]
+
+
+def test_dynamo_store_raises_errors_other_than_a_failed_condition(
+    dynamo_store: DynamoStore,
+) -> None:
+    # A missing table is an outage, not "code taken" or "unknown code": never reported as None.
+    broken = DynamoStore("table-that-does-not-exist")
+    with pytest.raises(ClientError) as add_error:
+        broken.add("Abc1234", "https://example.com")
+    with pytest.raises(ClientError) as hit_error:
+        broken.hit("Abc1234")
+    assert add_error.value.response["Error"]["Code"] == "ResourceNotFoundException"
+    assert hit_error.value.response["Error"]["Code"] == "ResourceNotFoundException"
+    assert dynamo_store.get("Abc1234") is None

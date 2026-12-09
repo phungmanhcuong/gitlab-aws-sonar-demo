@@ -1,0 +1,10 @@
+# Coverage of the Python code SonarQube analyses from the repository root (sonar.sources=. in
+# sonar-project.properties). app/pyproject.toml keeps its own settings for `cd app && uv run pytest`.
+[run]
+branch = true
+relative_files = true
+source = .
+omit =
+    tests/*
+    app/tests/*
+    .venv/*
