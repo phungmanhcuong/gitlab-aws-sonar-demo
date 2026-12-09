@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import threading
 
 import pytest
@@ -89,3 +92,19 @@ def test_dynamo_store_raises_errors_other_than_a_failed_condition(
     assert add_error.value.response["Error"]["Code"] == "ResourceNotFoundException"
     assert hit_error.value.response["Error"]["Code"] == "ResourceNotFoundException"
     assert dynamo_store.get("Abc1234") is None
+
+
+def test_importing_the_app_does_not_load_boto3() -> None:
+    # A fresh interpreter: this test process has boto3 loaded already (conftest, moto).
+    script = (
+        "import sys; from shortlinks.main import create_app; create_app(); "
+        "print(sorted(m for m in sys.modules if m.split('.')[0] in ('boto3', 'botocore')))"
+    )
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", script],
+        env={k: v for k, v in os.environ.items() if k != "TABLE_NAME"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == "[]"
