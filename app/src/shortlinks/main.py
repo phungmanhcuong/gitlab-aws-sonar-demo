@@ -1,4 +1,8 @@
-"""HTTP API. Runs unchanged under uvicorn on a laptop and in Lambda (via the Lambda Web Adapter)."""
+"""HTTP API. Runs unchanged under uvicorn on a laptop and in Lambda (via the Lambda Web Adapter).
+
+Start it with `uvicorn shortlinks.main:create_app --factory`: importing this module builds no
+application and opens no AWS client.
+"""
 
 from typing import Annotated
 
@@ -79,4 +83,10 @@ def create_app(settings: Settings | None = None, store: LinkStore | None = None)
     return app
 
 
-app = create_app()
+def __getattr__(name: str) -> FastAPI:
+    """Keep `shortlinks.main:app` working: the app is built on first use, not on import."""
+    if name != "app":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    app = create_app()
+    globals()["app"] = app
+    return app

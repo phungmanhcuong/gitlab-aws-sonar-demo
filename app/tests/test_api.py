@@ -1,7 +1,10 @@
 import pytest
+import uvicorn
 from conftest import TABLE
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import shortlinks.main as main
 from shortlinks.config import Settings
 from shortlinks.main import create_app
 from shortlinks.store import DynamoStore, MemoryStore
@@ -95,3 +98,35 @@ def test_create_app_stores_links_in_dynamo_only_when_a_table_is_configured(
     in_memory = created.json()["code"]
     assert without_table.get("/links/" + in_memory).status_code == 200
     assert dynamo_store.get(in_memory) is None
+
+
+def test_importing_main_builds_no_app_until_it_is_asked_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(vars(main), "app", raising=False)
+    built: list[FastAPI] = []
+
+    def counting_create_app() -> FastAPI:
+        built.append(create_app(Settings("test", "v", None), MemoryStore()))
+        return built[-1]
+
+    monkeypatch.setattr(main, "create_app", counting_create_app)
+    assert built == []
+
+    # The old entry point `shortlinks.main:app` still resolves, to one app built on first use.
+    assert main.app is built[0]
+    assert main.app is built[0]
+    assert len(built) == 1
+    with pytest.raises(AttributeError, match="no_such_name"):
+        _ = main.no_such_name
+
+
+def test_uvicorn_loads_the_factory_entry_point_of_the_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("TABLE_NAME", raising=False)
+    monkeypatch.setenv("APP_VERSION", "abc1234")
+    config = uvicorn.Config("shortlinks.main:create_app", factory=True)
+    config.load()
+    health = TestClient(config.loaded_app).get("/health")
+    assert health.json()["version"] == "abc1234"

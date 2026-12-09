@@ -11,7 +11,7 @@ test:
 	cd app && uv run pytest
 
 run:            ## the API on http://127.0.0.1:8080 with an in-memory store
-	cd app && uv run uvicorn shortlinks.main:app --port 8080 --reload
+	cd app && uv run uvicorn shortlinks.main:create_app --factory --port 8080 --reload
 
 image:          ## the Lambda image, runnable locally: docker run -p 8080:8080 shortlinks:local
 	docker build --provenance=false -t shortlinks:local app
