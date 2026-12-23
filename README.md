@@ -26,7 +26,7 @@ make check     # tests (80 % coverage floor), ruff, mypy
 make run       # the API on http://127.0.0.1:8080, links kept in memory
 ```
 
-`make check` ends with `18 passed`, `Total coverage: 100.00%`, `All checks passed!` and
+`make check` ends with `19 passed`, `Total coverage: 100.00%`, `All checks passed!` and
 `Success: no issues found in 5 source files`. With `make run` in one terminal, try the API from another:
 
 ```bash
@@ -178,7 +178,7 @@ gitGraph
 | Command | What it does |
 |---|---|
 | `make setup` | `uv sync --locked` in `app/` |
-| `make test` | the app's 18 tests; fails under 80 % coverage |
+| `make test` | the app's 19 tests; fails under 80 % coverage |
 | `make check` | `make test`, then `ruff check`, `ruff format --check` and `mypy` (strict) |
 | `make run` | `uvicorn shortlinks.main:create_app --factory --port 8080 --reload` |
 | `make image` | builds the Lambda image as `shortlinks:local` (needs Docker); run it with `docker run -p 8080:8080 shortlinks:local` |
@@ -193,8 +193,8 @@ the app on first use. Three environment variables configure it:
 | `APP_VERSION` | `dev` | reported by `/health`; a deploy sets it to the commit SHA |
 | `TABLE_NAME` | unset | DynamoDB table name; when unset, links are kept in memory and lost on restart |
 
-The whole-repository test run, which is what the GitHub workflow runs (53 tests: the app, the scripts and the
-IAM policies):
+The whole-repository test run, which is what the GitHub workflow runs (the app, the scripts, the IAM
+policies and the links in the documents):
 
 ```bash
 uv venv -q --python 3.13 .venv && . .venv/bin/activate
@@ -204,6 +204,10 @@ pytest -q
 
 You can point the smoke test at a local server: `python3 scripts/smoke.py http://127.0.0.1:8080 --version dev`
 prints six `PASS` lines.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).
 
 ## License
 
